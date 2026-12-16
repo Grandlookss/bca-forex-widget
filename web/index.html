@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BCA kurs widget</title>
+<meta name="claude:search" content="A compact exchange-rate widget showing BCA's rupiah rates for the currencies you pick (USD, SGD and JPY to start). Switch between sell and buy prices and between e-Rate, TT Counter and Bank Notes, with the change since the last check and a small trend line per currency. Installable as a desktop app with a menu bar readout and alerts when new rates arrive. Like a currency ticker or a bank's rate board.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["notifications", "menu-bar"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact, a bank's printed rate board; nothing decorative.
+   IDEA: the rate card taped by a teller's window, one line per currency.
+   PICTURE: four large figures, each with its trend line drawn underneath.
+   COLOUR and TYPE: white, ink, one deep teal; Caslon for figures, Inter for labels.
+   LAYOUT: one narrow column that fits a 380px app window and a phone alike. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e8eeee);--mute:light-dark(#5d646b,#93a2a4);--rule:light-dark(#e3e6e8,#223033);--teal:light-dark(#0b5d63,#5fc1c6);--soft:light-dark(#eef5f5,#132124);--warn:light-dark(#8a4b08,#e0a860)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:520px;margin:0 auto;padding:clamp(18px,4vw,32px) 18px 28px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;app-region:drag;padding-top:6px}
+h1{font:700 30px/1.05 "Libre Caslon Text",Georgia,serif;margin:0;letter-spacing:-.01em}
+h1 span{color:var(--teal)}
+.sub{color:var(--mute);font-size:13px;margin:6px 0 18px}
+.seg{display:flex;background:var(--soft);border-radius:10px;padding:3px;gap:3px;margin-bottom:8px;app-region:no-drag}
+.seg button{flex:1;font:500 14px Inter,sans-serif;color:var(--mute);background:none;border:0;border-radius:8px;min-height:38px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.12)}
+button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.list{margin:16px 0 0;padding:0;list-style:none;border-top:2px solid var(--ink)}
+.row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;grid-template-areas:"c v d" "c s r";column-gap:12px;padding:14px 0 12px;border-bottom:1px solid var(--rule)}
+.code{grid-area:c;font:600 17px Inter,sans-serif;padding-top:6px}
+.code small{display:block;font:400 13px Inter,sans-serif;color:var(--mute)}
+.val{grid-area:v;font:400 clamp(26px,8vw,34px)/1.1 "Libre Caslon Text",Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.d{grid-area:d;align-self:center;font:500 14px Inter,sans-serif;white-space:nowrap;text-align:right;color:var(--mute)}
+.d.up{color:var(--warn)}.d.dn{color:var(--teal)}
+.spark{grid-area:s;height:28px;margin-top:6px;width:100%;display:block}
+.spark polyline{fill:none;stroke:var(--teal);stroke-width:1.6;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.spark circle{fill:var(--teal)}
+.rng{grid-area:r;align-self:end;font-size:13px;color:var(--mute);white-space:nowrap;text-align:right}
+.meta{font-size:13px;color:var(--mute);margin:14px 0 0;display:grid;gap:2px}
+.note{font-size:13px;margin:12px 0 0;padding:10px 12px;border-radius:10px;background:var(--soft);display:none}
+.note.on{display:block}
+.app{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.app button{font:500 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.app button.main{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+.app button[hidden]{display:none}
+.pick{border:1px solid var(--rule);border-radius:12px;padding:14px;margin:8px 0 0}
+.pick[hidden]{display:none}
+.pick legend{font:600 15px Inter,sans-serif;padding:0 4px}
+.pick p{font-size:13px;color:var(--mute);margin:0 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font:500 14px Inter,sans-serif;min-height:38px;padding:0 12px;border-radius:19px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+.pick .done{margin-top:12px;font:500 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:0;background:var(--teal);color:var(--bg);cursor:pointer}
+.pick .done:disabled{opacity:.45;cursor:default}
+.edit{font:500 13px Inter,sans-serif;background:none;border:0;color:var(--teal);cursor:pointer;padding:6px 0;min-height:32px}
+.foot{font-size:13px;color:var(--mute);margin-top:18px}
+.foot a{color:var(--teal)}
+.skel .val,.skel .d,.skel .rng{color:transparent;background:var(--soft);border-radius:6px}
+@media(prefers-reduced-motion:no-preference){.val{transition:color .6s}.flash .val{color:var(--teal)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>BCA <span>kurs</span></h1></header>
+  <p class="sub" id="sub">Rupiah per 1 unit of currency</p>
+  <div class="seg" id="side" role="group" aria-label="Price">
+    <button data-v="1" aria-pressed="true">Sell (Jual)</button>
+    <button data-v="0" aria-pressed="false">Buy (Beli)</button>
+  </div>
+  <div class="seg" id="type" role="group" aria-label="Rate type">
+    <button data-v="e" aria-pressed="true">e-Rate</button>
+    <button data-v="t" aria-pressed="false">TT Counter</button>
+    <button data-v="n" aria-pressed="false">Bank Notes</button>
+  </div>
+  <fieldset class="pick" id="pick" hidden>
+    <legend>Which currencies do you want to track?</legend>
+    <p id="pickmsg">Pick at least 3.</p>
+    <div class="chips" id="chips"></div>
+    <button class="done" id="pickdone">Track these</button>
+  </fieldset>
+  <button class="edit" id="edit">Change currencies</button>
+  <ul class="list skel" id="list"></ul>
+  <div class="meta"><span id="upd">Loading rates…</span><span id="chk"></span></div>
+  <p class="note" id="note"></p>
+  <div class="app">
+    <button id="install" class="main" hidden>Install as desktop app</button>
+    <button id="alerts" class="main" hidden>Turn on menu bar and alerts</button>
+    <button id="perms" hidden>Notification settings</button>
+  </div>
+  <p class="foot">Rates are read from <a href="https://www.bca.co.id/id/informasi/kurs">bca.co.id</a> every hour. The change shown is since the previous check.</p>
+</div>
+<script>
+{
+// Every currency on BCA's rate page. The person picks which to track (3 or more); USD, SGD and JPY by default.
+const ALL = [["USD","US dollar"],["SGD","Singapore dollar"],["JPY","Japanese yen"],["AUD","Australian dollar"],["EUR","Euro"],["GBP","British pound"],["CNH","Chinese yuan"],["HKD","Hong Kong dollar"],["MYR","Malaysian ringgit"],["THB","Thai baht"],["KRW","Korean won"],["NZD","New Zealand dollar"],["CAD","Canadian dollar"],["CHF","Swiss franc"],["SAR","Saudi riyal"],["AED","UAE dirham"],["DKK","Danish krone"],["SEK","Swedish krona"]];
+const DEFAULT = ["USD", "SGD", "JPY"], MIN = 3;
+let chosen = null;
+try { const c = JSON.parse(localStorage.getItem("bca-currencies") || "null"); if (Array.isArray(c) && c.length >= MIN && c.every(x => ALL.some(a => a[0] === x))) chosen = c; } catch (e) {}
+let CUR = ALL.filter(([c]) => (chosen || DEFAULT).includes(c));
+const TYPE = {e:"e-Rate",t:"TT Counter",n:"Bank Notes"};
+const $ = id => document.getElementById(id);
+let st = {side:1,type:"e"};
+try { Object.assign(st, JSON.parse(localStorage.getItem("bca-view") || "{}")); } catch (e) {}
+let snaps = [], seen = null, desk = null, flashT = 0;
+
+const fmt = (n, d = 2) => Number(n).toLocaleString("id-ID", {minimumFractionDigits:d, maximumFractionDigits:d});
+const wib = iso => new Date(iso).toLocaleString("en-GB", {timeZone:"Asia/Jakarta", weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
+const get = (s, c) => { const r = s && s.rates && s.rates[c] && s.rates[c][st.type]; const v = r && Number(r[st.side]); return Number.isFinite(v) ? v : null; };
+
+function rowsShell() {
+  $("list").innerHTML = CUR.map(([c, n]) => `<li class="row" id="r-${c}"><div class="code">${c}<small>${n}</small></div><div class="val">00.000,00</div><div class="d">—</div><svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"></svg><div class="rng">—</div></li>`).join("");
+}
+
+function render() {
+  for (const b of $("side").children) b.setAttribute("aria-pressed", String(+b.dataset.v === +st.side));
+  for (const b of $("type").children) b.setAttribute("aria-pressed", String(b.dataset.v === st.type));
+  if (!snaps.length) return;
+  $("list").classList.remove("skel");
+  const cur = snaps[snaps.length - 1], prev = snaps[snaps.length - 2];
+  const day = cur.at.slice(0, 10);
+  for (const [c] of CUR) {
+    const row = $("r-" + c), v = get(cur, c), p = get(prev, c);
+    row.querySelector(".val").textContent = v == null ? "—" : fmt(v);
+    const d = row.querySelector(".d");
+    if (v != null && p != null && Math.abs(v - p) >= 0.005) {
+      const diff = v - p;
+      d.textContent = (diff > 0 ? "▲ +" : "▼ −") + fmt(Math.abs(diff));
+      d.className = "d " + (diff > 0 ? "up" : "dn");
+    } else { d.textContent = p == null ? "" : "no change"; d.className = "d"; }
+    const series = snaps.slice(-24).map(s => get(s, c)).filter(x => x != null);
+    const svg = row.querySelector(".spark");
+    if (series.length > 1) {
+      const lo = Math.min(...series), hi = Math.max(...series), span = hi - lo || 1;
+      const pts = series.map((y, i) => [i / (series.length - 1) * 100, 25 - (y - lo) / span * 22]);
+      const last = pts[pts.length - 1];
+      svg.innerHTML = `<polyline points="${pts.map(q => q[0].toFixed(2) + "," + q[1].toFixed(2)).join(" ")}"/><circle cx="${last[0]}" cy="${last[1]}" r="1.6"/>`;
+    } else svg.innerHTML = "";
+    const today = snaps.filter(s => s.at.slice(0, 10) === day).map(s => get(s, c)).filter(x => x != null);
+    row.querySelector(".rng").textContent = today.length ? `day ${fmt(Math.min(...today))} – ${fmt(Math.max(...today))}` : "";
+  }
+  $("sub").textContent = `${st.side ? "Sell" : "Buy"} · ${TYPE[st.type]} · rupiah per 1 unit`;
+  $("upd").textContent = `${TYPE[st.type]} set by BCA: ${String(cur.times && cur.times[st.type] || "unknown")}`;
+  $("chk").textContent = `Last checked ${wib(cur.at)} WIB · ${snaps.length} checks kept`;
+  tray(cur);
+}
+
+function pick(group, key, cast) {
+  $(group).addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    st[key] = cast(b.dataset.v);
+    try { localStorage.setItem("bca-view", JSON.stringify(st)); } catch (err) {}
+    render();
+  });
+}
+pick("side", "side", Number); pick("type", "type", String);
+
+// The currency picker: asks on first open, and again from "Change currencies".
+let draft = [];
+function openPick() {
+  draft = CUR.map(([c]) => c);
+  $("chips").innerHTML = ALL.map(([c, n]) => `<button type="button" data-c="${c}" title="${n}" aria-pressed="${draft.includes(c)}">${c}</button>`).join("");
+  $("pick").hidden = false; $("edit").hidden = true; pickCount();
+}
+function pickCount() {
+  const n = draft.length;
+  $("pickmsg").textContent = n < MIN ? `Pick at least ${MIN}. ${n} picked.` : `${n} picked.`;
+  $("pickdone").disabled = n < MIN;
+}
+$("chips").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const c = b.dataset.c;
+  draft = draft.includes(c) ? draft.filter(x => x !== c) : [...draft, c];
+  b.setAttribute("aria-pressed", String(draft.includes(c)));
+  pickCount();
+});
+$("pickdone").addEventListener("click", () => {
+  if (draft.length < MIN) return;
+  chosen = draft; CUR = ALL.filter(([c]) => chosen.includes(c));
+  try { localStorage.setItem("bca-currencies", JSON.stringify(chosen)); } catch (e) {}
+  $("pick").hidden = true; $("edit").hidden = false;
+  rowsShell(); if (snaps.length) render();
+});
+$("edit").addEventListener("click", openPick);
+
+function note(text) { $("note").textContent = text; $("note").classList.toggle("on", !!text); }
+
+function line(s, side = 1) {
+  return CUR.map(([c]) => { const r = s.rates[c] && s.rates[c].e; return r ? `${c} ${fmt(r[side])}` : ""; }).join("  ");
+}
+
+async function tray(cur) {
+  if (!desk || !desk.tray) return;
+  try {
+    if (await desk.permissions.state("menu-bar") !== "granted") return;
+    const lead = CUR[0][0], a = cur.rates[lead] && cur.rates[lead].e;
+    await desk.tray.set({
+      title: a ? `${lead} ${fmt(a[1], 0)}` : "BCA",
+      toolTip: `e-Rate sell, ${String(cur.times.e || "")}`.slice(0, 100),
+      menu: [
+        ...CUR.map(([c]) => { const r = cur.rates[c] && cur.rates[c].e; return {label: r ? `${c}  sell ${fmt(r[1])}  ·  buy ${fmt(r[0])}` : c, enabled: false}; }),
+        {type: "separator"},
+        {label: `e-Rate ${String(cur.times.e || "")}`, enabled: false},
+        {label: "Show widget", click: () => desk.window.show().catch(() => {})},
+        {label: "Open bca.co.id rates", href: "https://www.bca.co.id/id/informasi/kurs"}
+      ]
+    });
+  } catch (e) { console.warn(e); }
+}
+
+async function alertNew(s) {
+  if (!desk || !desk.notification) return;
+  try {
+    if (await desk.permissions.state("notifications") !== "granted") return;
+    await desk.notification.show({body: `BCA e-Rate sell ${String(s.times.e || "").replace(/^.*\/\s*/, "")}: ${line(s)}`.slice(0, 300)});
+  } catch (e) { console.warn(e); }
+}
+
+async function desktopSetup() {
+  const d = await claude.use("desktop");
+  if (!d) return;
+  if (!d.tray) {
+    const state = await d.install.state().catch(() => "unavailable");
+    const btn = $("install");
+    if (state === "available" || (state === "installed" && d.install.open)) {
+      btn.hidden = false;
+      btn.textContent = state === "installed" ? "Open desktop app" : "Install as desktop app";
+      btn.onclick = () => d.install[state === "installed" ? "open" : "request"]().catch(console.error);
+    }
+    return;
+  }
+  desk = d;
+  d.app.dock.setIcon(icon()).catch(() => {});
+  d.window.setOptions({titleBarStyle: "hiddenInset", dragHeight: 36, width: 400, height: 660, minWidth: 340, minHeight: 420}).catch(() => {});
+  const ps = await d.permissions.state().catch(() => ({}));
+  const need = ["notifications", "menu-bar"].filter(k => ps[k] === "prompt");
+  const denied = ["notifications", "menu-bar"].some(k => ps[k] === "denied");
+  if (need.length) {
+    $("alerts").hidden = false;
+    $("alerts").onclick = async () => {
+      await d.permissions.request(["notifications", "menu-bar"]).catch(() => {});
+      $("alerts").hidden = true;
+      if (snaps.length) { render(); }
+    };
+  }
+  if (denied) { $("perms").hidden = false; $("perms").onclick = () => d.permissions.manage().catch(() => {}); }
+  if (snaps.length) render();
+}
+
+function icon() {
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#0b5d63"; g.beginPath(); g.roundRect(16, 16, 224, 224, 52); g.fill();
+  g.fillStyle = "#ffffff"; g.font = "700 92px Georgia, serif"; g.textAlign = "center"; g.fillText("Rp", 128, 128);
+  g.strokeStyle = "#ffe8a3"; g.lineWidth = 12; g.lineJoin = "round"; g.beginPath();
+  g.moveTo(52, 196); g.lineTo(100, 168); g.lineTo(140, 184); g.lineTo(204, 146); g.stroke();
+  return c.toDataURL("image/png");
+}
+
+async function start() {
+  const db = await claude.use("db");
+  if (!db) { note("Rates can't be loaded in this view. Open the widget while signed in to Claude."); $("upd").textContent = ""; return; }
+  const timer = setTimeout(() => note(snaps.length ? "Can't reach the rate store right now; these figures may be out of date." : "Can't reach the rate store yet. It will keep trying."), 10000);
+  db.collection("snaps").orderBy("at", "desc").limit(60).onSnapshot(q => {
+    const list = q.docs.map(d => d.data()).filter(x => x && typeof x.at === "string" && x.rates).sort((a, b) => a.at < b.at ? -1 : 1);
+    if (!q.metadata.fromCache) { clearTimeout(timer); note(""); }
+    if (!list.length) { if (!q.metadata.fromCache) $("upd").textContent = "No rates stored yet. The next hourly check will fill this in."; return; }
+    const newest = list[list.length - 1];
+    if (seen && newest.at > seen && !q.metadata.fromCache) {
+      alertNew(newest);
+      document.body.classList.add("flash"); clearTimeout(flashT); flashT = setTimeout(() => document.body.classList.remove("flash"), 1500);
+    }
+    if (!q.metadata.fromCache || !seen) seen = newest.at;
+    snaps = list; render();
+  }, e => { clearTimeout(timer); note("The rate store stopped answering (" + String(e && e.code || "error") + "). Reopen the widget to try again."); });
+}
+
+rowsShell(); render();
+if (!chosen) openPick();
+start().catch(e => note("Couldn't start: " + String(e && e.message || e)));
+desktopSetup().catch(console.warn);
+}
+</script>
+</body>
+</html>
